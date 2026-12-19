@@ -1,0 +1,47 @@
+name: Build signed minimal IWA
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-iwa.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install official bundling tools
+        run: npm install --no-save wbn wbn-sign
+      - name: Create disposable Ed25519 key and IWA files
+        run: |
+          openssl genpkey -algorithm Ed25519 -out /tmp/iwa-test-key.pem
+          python3 - <<'PY'
+          import base64,subprocess,json,pathlib
+          pub_der=subprocess.check_output(['openssl','pkey','-in','/tmp/iwa-test-key.pem','-pubout','-outform','DER'])
+          assert pub_der[:12]==bytes.fromhex('302a300506032b6570032100')
+          bid=base64.b32encode(pub_der[-32:]+b'\x00\x01\x02').decode().lower().rstrip('=')
+          pathlib.Path('/tmp/iwa-origin').write_text('isolated-app://'+bid+'/')
+          d=pathlib.Path('dist'); (d/'.well-known').mkdir(parents=True,exist_ok=True)
+          (d/'index.html').write_text('<!doctype html><html lang="en"><meta charset="utf-8"><title>Minimal IWA Test</title><body><h1>Minimal IWA installed!</h1><p>No scripts or controlled frames.</p></body></html>')
+          (d/'.well-known/manifest.webmanifest').write_text(json.dumps({'id':'/','name':'Minimal IWA Installation Test','short_name':'IWA Test','version':'1.0.0','start_url':'/','scope':'/','display':'standalone'}))
+          pathlib.Path('headers.json').write_text(json.dumps({'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Resource-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'"}))
+          PY
+      - name: Build and sign with wbn-sign
+        run: |
+          ORIGIN="$(cat /tmp/iwa-origin)"
+          npx wbn --dir dist --baseURL "$ORIGIN" --headerOverride headers.json --output /tmp/minimal-iwa-test.wbn
+          npx wbn-sign -i /tmp/minimal-iwa-test.wbn -k /tmp/iwa-test-key.pem -o minimal-iwa-test.swbn
+          npx wbn-sign info minimal-iwa-test.swbn
+          test -s minimal-iwa-test.swbn
+      - name: Publish signed bundle to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add minimal-iwa-test.swbn
+          git commit -m "Rebuild signed diagnostic IWA with official wbn-sign" || exit 0
+          git push
