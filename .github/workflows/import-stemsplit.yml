@@ -26,9 +26,21 @@ jobs:
           jobs=[]
           while True:
               data=json.loads(get(f'{base}/jobs?status=COMPLETED&limit=100&offset={offset}',True))
-              jobs+=data.get('jobs',[])
+              print('List response type:',type(data).__name__,flush=True)
+              print('List response keys:',list(data.keys()) if isinstance(data,dict) else 'not an object',flush=True)
+              print('List pagination:',json.dumps(data.get('pagination',{})) if isinstance(data,dict) else 'unavailable',flush=True)
+              batch=data.get('jobs',[]) if isinstance(data,dict) else []
+              print('Completed jobs on this page:',len(batch),flush=True)
+              if not isinstance(batch,list): raise RuntimeError('Unexpected jobs response format')
+              jobs+=batch
               if not data.get('pagination',{}).get('hasMore'): break
               offset+=100
+          print('Total completed jobs found:',len(jobs),flush=True)
+          if not jobs:
+              print('WARNING: No completed jobs returned. No audio will be downloaded.',flush=True)
+          downloaded=0
+          existing=0
+          skipped=0
           def safe(s):
               return re.sub(r'[^a-zA-Z0-9._ -]','_',str(s))[:100].strip('. ') or 'unknown'
           stems=pathlib.Path('stems')
@@ -36,6 +48,8 @@ jobs:
           for job in jobs:
               jid=job['id']
               details=json.loads(get(f'{base}/jobs/{urllib.parse.quote(jid)}',True))
+              print('Processing job:',jid,'detail keys:',list(details.keys()) if isinstance(details,dict) else 'unexpected format',flush=True)
+              print('Output names:',list(details.get('outputs',{}).keys()) if isinstance(details.get('outputs'),dict) else 'unexpected output format',flush=True)
               folder=stems/(safe(job.get('input',{}).get('fileName','track'))+'_'+safe(jid))
               folder.mkdir(parents=True,exist_ok=True)
               for stem, info in details.get('outputs',{}).items():
@@ -44,13 +58,20 @@ jobs:
                   ext=pathlib.PurePosixPath(urllib.parse.urlparse(url).path).suffix.lower()
                   if ext not in ('.mp3','.wav','.flac','.m4a','.ogg'): ext='.'+str(details.get('options',{}).get('outputFormat','mp3')).lower()
                   dest=folder/(safe(stem)+ext)
-                  if dest.exists(): continue
+                  if dest.exists():
+                      existing+=1
+                      continue
                   audio=get(url)
                   if len(audio)>95*1024*1024:
+                      skipped+=1
                       print(f'Skipping {dest}: too large for standard GitHub commit')
                       continue
                   dest.write_bytes(audio)
+                  downloaded+=1
                   print(f'Saved {dest} ({len(audio)} bytes)')
+          print(f'SUMMARY: jobs={len(jobs)} downloaded={downloaded} existing={existing} skipped_oversize={skipped}',flush=True)
+          if not downloaded and not existing:
+              print('WARNING: No audio stems were imported. Check job statuses and response structure.',flush=True)
           PY
       - name: Commit new stems
         run: |
