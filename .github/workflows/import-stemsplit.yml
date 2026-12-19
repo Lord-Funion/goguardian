@@ -12,13 +12,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download completed stems
         env:
-          STEMSPLIT_API_KEY: ${{ secrets.STEMSPLIT_API_KEY }}
+          KEY: ${{ secrets.KEY }}
         run: |
-          test -n "$STEMSPLIT_API_KEY" || { echo "Set the STEMSPLIT_API_KEY repository secret first"; exit 1; }
+          test -n "$KEY" || { echo "Set the KEY repository secret first"; exit 1; }
           python3 - <<'PY'
           import os, json, urllib.request, urllib.parse, pathlib, re
           base='https://stemsplit.io/api/v1'
-          headers={'Authorization':'Bearer '+os.environ['STEMSPLIT_API_KEY']}
+          headers={'Authorization':'Bearer '+os.environ['KEY']}
           def get(url,auth=False):
               req=urllib.request.Request(url,headers=headers if auth else {})
               with urllib.request.urlopen(req,timeout=60) as response: return response.read()
