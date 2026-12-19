@@ -31,10 +31,12 @@ jobs:
               offset+=100
           def safe(s):
               return re.sub(r'[^a-zA-Z0-9._ -]','_',str(s))[:100].strip('. ') or 'unknown'
+          stems=pathlib.Path('stems')
+          stems.mkdir(parents=True,exist_ok=True)
           for job in jobs:
               jid=job['id']
               details=json.loads(get(f'{base}/jobs/{urllib.parse.quote(jid)}',True))
-              folder=pathlib.Path('stems')/(safe(job.get('input',{}).get('fileName','track'))+'_'+safe(jid))
+              folder=stems/(safe(job.get('input',{}).get('fileName','track'))+'_'+safe(jid))
               folder.mkdir(parents=True,exist_ok=True)
               for stem, info in details.get('outputs',{}).items():
                   if not isinstance(info,dict) or not info.get('url'): continue
@@ -54,7 +56,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add stems/
+          git add -A -- stems/
           if ! git diff --cached --quiet; then
             git commit -m "Import completed StemSplit stems"
             git push
